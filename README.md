@@ -88,6 +88,20 @@ The build + sign + publish pipeline runs as one GitHub Actions workflow per vend
 
 Step ② (`Set up signing`) is the shared composite action at `.github/actions/setup-signing/action.yml` — every `build-*.yml` calls it. It owns ssh-agent + fastlane install + setup_circle_ci + sync_code_signing. The Makefile's `sign-xcframeworks` target then invokes `codesign --sign $SIGNING_IDENTITY` against the cert that match installed.
 
+### Reviewing a Facebook SDK update
+
+Dispatch **Build Facebook** on the vendor PR branch with the full upstream
+commit SHA. For the Kids ATE opt-out, use Cambly/facebook-ios-sdk#7
+(`f64e090ad7dd20a80817edaca283bc8d6640212e`). The workflow signs all three
+frameworks, pushes the generated manifest to that branch, and publishes a
+prerelease targeting the manifest commit. Verify that only the Facebook
+checksums and URLs changed before pinning that commit in Cambly-Swift.
+Use a new suffix for a rebuild. Never replace archives already in use.
+
+A dispatch on `main` still publishes a regular release. If the dispatch branch
+moves during the build, the push fails so the workflow cannot tag another
+commit by mistake.
+
 ## Operational gotchas
 
 Things that have bitten this repo's release flow. Read before bumping or rebuilding any vendor.

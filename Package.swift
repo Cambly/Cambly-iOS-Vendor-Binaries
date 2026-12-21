@@ -197,18 +197,18 @@ let package = Package(
     // URLs + checksums patched by build-facebook.yml workflow on each release.
     .binaryTarget(
       name: "FBSDKLoginKit",
-      url: "https://github.com/Cambly/Cambly-iOS-Vendor-Binaries/releases/download/facebook-v11.0.1-cambly-signed/FBSDKLoginKit.xcframework.zip",
-      checksum: "6db9e8d284e3ee2e0b08b03f9cc2874759197f2bdb86bd6a5e8520b5d9b2a6c3"
+      url: "https://github.com/Cambly/Cambly-iOS-Vendor-Binaries/releases/download/facebook-f64e090ad7dd20a80817edaca283bc8d6640212e/FBSDKLoginKit.xcframework.zip",
+      checksum: "9f1f1d32d8fd1e0649d1d7c66d306056c5321d64166eec8424aa952897cf325c"
     ),
     .binaryTarget(
       name: "FBSDKCoreKit",
-      url: "https://github.com/Cambly/Cambly-iOS-Vendor-Binaries/releases/download/facebook-v11.0.1-cambly-signed/FBSDKCoreKit.xcframework.zip",
-      checksum: "ccc268aecd66001c09b70c11b8745268299d3e0102ba86ef0e7bf8ce91bb7970"
+      url: "https://github.com/Cambly/Cambly-iOS-Vendor-Binaries/releases/download/facebook-f64e090ad7dd20a80817edaca283bc8d6640212e/FBSDKCoreKit.xcframework.zip",
+      checksum: "6dc2acd30c24373cfb7175e6111398585fcec05a44f3e6302eb7aa039957da8b"
     ),
     .binaryTarget(
       name: "FBSDKCoreKit_Basics",
-      url: "https://github.com/Cambly/Cambly-iOS-Vendor-Binaries/releases/download/facebook-v11.0.1-cambly-signed/FBSDKCoreKit_Basics.xcframework.zip",
-      checksum: "23a9a022f356d59ab48cfc4bc08d04389a5e97e17d3ec83f08181537bf53a74d"
+      url: "https://github.com/Cambly/Cambly-iOS-Vendor-Binaries/releases/download/facebook-f64e090ad7dd20a80817edaca283bc8d6640212e/FBSDKCoreKit_Basics.xcframework.zip",
+      checksum: "1646eeaafca35c6cd2082e2dc2f438351f4065ecb32f08bc2765689c43b57851"
     ),
 
     // === alamofire ===
