@@ -1,18 +1,12 @@
 name: Build Facebook
 
-# Manual trigger only. To cut a new Facebook release:
-#   Actions → Build Facebook → Run workflow → (set version) → Run.
-#
-# Produces a GitHub Release tagged `facebook-<version>` containing the 6
-# xcframework zips that make up the FacebookLogin product. Then patches
-# Package.swift's `// === facebook ===` section with the new urls + checksums
-# and commits it to main.
-
+# Dispatch on a review branch to stage signed binaries and Package.swift there.
+# Only dispatches on main produce a regular release. Always use a fresh tag.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Upstream tag/ref on Cambly/facebook-ios-sdk (e.g. v11.0.1-cambly)"
+        description: "Cambly/facebook-ios-sdk tag or full commit SHA"
         required: true
         type: string
         default: v11.0.1-cambly
@@ -39,6 +33,33 @@ jobs:
       - name: Checkout binary repo (this)
         uses: actions/checkout@v4
 
+      - name: Check release inputs
+        env:
+          VERSION: ${{ inputs.version }}
+          SUFFIX: ${{ inputs.tag_suffix }}
+        run: |
+          [[ "$GITHUB_REF_TYPE" == branch ]]
+          [[ "$VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]
+          [[ "$SUFFIX" =~ ^[A-Za-z0-9._-]*$ ]]
+          git check-ref-format "refs/tags/facebook-$VERSION$SUFFIX"
+          if git ls-remote --exit-code --tags origin "refs/tags/facebook-$VERSION$SUFFIX"; then
+            echo "Release tag already exists. Choose a fresh suffix."
+            exit 1
+          else
+            test "$?" = 2
+          fi
+
+      # The Makefile reuses this directory. checkout accepts a commit SHA,
+      # whereas git clone --branch only accepts a named branch or tag.
+      - name: Check out Facebook SDK
+        uses: actions/checkout@v4
+        with:
+          repository: Cambly/facebook-ios-sdk
+          ref: ${{ inputs.version }}
+          path: build/facebook-${{ inputs.version }}
+          token: ${{ secrets.SOURCE_REPO_TOKEN }}
+          persist-credentials: false
+
       - name: Select Xcode (prefer 26.x, fall back to latest installed)
         run: |
           # macos-15 runner ships several Xcode versions in /Applications/.
@@ -62,14 +83,10 @@ jobs:
           match-password: ${{ secrets.MATCH_PASSWORD }}
 
       - name: Build + sign all xcframeworks via Makefile
-        # CI clones the Cambly fork over HTTPS using SOURCE_REPO_TOKEN (no SSH
-        # keys on the macos-15 runner). Local devs use the SSH default in the
-        # Makefile.
         env:
           SIGNING_IDENTITY: ${{ secrets.SIGNING_IDENTITY }}
-        run: |
-          make all VENDOR=facebook VERSION=${{ inputs.version }} \
-            UPSTREAM_REPO_URL=https://x-access-token:${{ secrets.SOURCE_REPO_TOKEN }}@github.com/Cambly/facebook-ios-sdk.git
+          VERSION: ${{ inputs.version }}
+        run: make all VENDOR=facebook VERSION="$VERSION"
 
       - name: Compute checksums
         id: checksums
@@ -92,46 +109,28 @@ jobs:
           FBSDKLoginKit_SHA:       ${{ steps.checksums.outputs.FBSDKLoginKit_sha }}
         run: python3 .github/scripts/patch_package_swift.py
 
-      # Order matters: commit Package.swift FIRST so that when `gh release create`
-      # auto-creates the tag, it points at the commit with the patched urls +
-      # checksums. If we created the release first, the tag would stop at the
-      # parent commit (with PENDING urls), causing SwiftPM consumers to hit 404.
-      #
-      # Race protection: `actions/checkout` pins to the SHA that triggered the
-      # workflow, so concurrent builds of different vendors (e.g. Alamofire and
-      # Lottie kicked off back-to-back) can both checkout the same base and
-      # only the first push wins. Before pushing, rebase onto current origin/main
-      # so this run's vendor-specific Package.swift patch lands cleanly on top
-      # of whatever just happened. Patches target distinct `// === <vendor> ===`
-      # sections so rebase conflicts are unlikely.
-      - name: Commit Package.swift update + push
+      - name: Commit the manifest to the dispatch branch
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add Package.swift
-          git diff --staged --quiet && { echo "No Package.swift changes; nothing to commit"; exit 0; }
-          git commit -m "Update Facebook binaries to ${{ inputs.version }}"
-          for attempt in 1 2 3; do
-            git fetch origin main
-            git rebase origin/main || { echo "❌ rebase conflict on attempt $attempt"; git rebase --abort; exit 1; }
-            if git push origin HEAD:main; then
-              echo "✓ pushed on attempt $attempt"; exit 0
-            fi
-            echo "push rejected; retrying after rebase (attempt $attempt/3)"
-            sleep 5
-          done
-          echo "❌ push failed after 3 attempts"; exit 1
+          git commit -m "Update Facebook binaries to $VERSION"
+          # A concurrent branch update must not be overwritten or tagged.
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
 
-      - name: Create GitHub release with assets
-        # Workflow is intentionally re-runnable for the same version (e.g. while
-        # debugging the build pipeline). Delete any prior release + tag for this
-        # version first so `gh release create` doesn't 422 on a name collision.
+      - name: Publish the signed archives at the manifest commit
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          TAG: facebook-${{ inputs.version }}${{ inputs.tag_suffix }}
         run: |
-          tag="facebook-${{ inputs.version }}${{ inputs.tag_suffix }}"
-          gh release delete "$tag" --yes --cleanup-tag 2>/dev/null || true
-          gh release create "$tag" \
-            build/artifacts/*.xcframework.zip \
-            --title "$tag" \
-            --notes "Prebuilt xcframeworks for Cambly/facebook-ios-sdk@${{ inputs.version }}. Built from fork's FBSDK*-Dynamic xcodeproj schemes with BUILD_LIBRARY_FOR_DISTRIBUTION=YES."
+          flags=()
+          if [[ "$GITHUB_REF_NAME" != main ]]; then
+            flags+=(--prerelease)
+          fi
+          source_sha=$(git -C "build/facebook-$VERSION" rev-parse HEAD)
+          gh release create "$TAG" build/artifacts/*.xcframework.zip \
+            --target "$(git rev-parse HEAD)" "${flags[@]}" \
+            --title "$TAG" --notes "Signed Facebook frameworks from Cambly/facebook-ios-sdk@$source_sha."
